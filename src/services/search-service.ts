@@ -1,123 +1,100 @@
-import Fuse from "fuse.js";
+import type {
+  IndexedChunk,
+  IndexMetadata,
+  ScoredChunk,
+  SearchEngine,
+  SearchEngineKind,
+} from "./search-types.js";
+import { Bm25Engine } from "./bm25-engine.js";
+import { FuseEngine } from "./fuse-engine.js";
+import type { IndexState } from "./git-service.js";
 
-export interface SearchResult {
-  content: string;
-  filePath: string;
-  score: number;
-  matches?: any[];
-  type?: "documentation" | "code";
+export type { IndexedChunk, IndexMetadata, ScoredChunk } from "./search-types.js";
+
+interface RepoIndex {
+  engine: SearchEngine;
+  stateKey: string;
+  builtAt: number;
+  metadata: IndexMetadata;
+}
+
+/** How long a cached index of a dirty working tree stays fresh. */
+const DIRTY_TTL_MS = 60_000;
+const MAX_CHUNKS_PER_FILE_IN_RESULTS = 2;
+
+export function createEngine(
+  kind: SearchEngineKind,
+  chunks: IndexedChunk[],
+): SearchEngine {
+  return kind === "fuse" ? new FuseEngine(chunks) : new Bm25Engine(chunks);
 }
 
 export class SearchService {
-  private indexes: Map<string, Fuse<any>> = new Map();
+  private readonly indexes = new Map<string, RepoIndex>();
 
-  createIndex(
-    repositoryPath: string,
-    documents: Array<{
-      content: string;
-      filePath: string;
-      title?: string;
-      type?: "documentation" | "code";
-    }>
-  ) {
-    const options = {
-      keys: [
-        { name: "content", weight: 0.7 },
-        { name: "title", weight: 0.2 },
-        { name: "filePath", weight: 0.1 },
-      ],
-      threshold: 0.4, // More lenient fuzzy matching
-      includeScore: true,
-      includeMatches: true,
-      minMatchCharLength: 2, // Allow shorter matches
-      ignoreLocation: true, // Don't penalize matches based on location in text
-      distance: 1000, // Allow matches further apart
-    };
+  constructor(private readonly engineKind: SearchEngineKind = "bm25") {}
 
-    const fuse = new Fuse(documents, options);
-    this.indexes.set(repositoryPath, fuse);
-
-    return fuse;
+  /**
+   * An index is reused as long as the repository fingerprint (HEAD + status)
+   * is unchanged. Dirty working trees additionally expire after a short TTL,
+   * because edits to an already-modified file don't change the fingerprint.
+   */
+  needsRebuild(repoPath: string, state: IndexState): boolean {
+    const index = this.indexes.get(repoPath);
+    if (!index || index.stateKey !== state.key) return true;
+    if (state.dirty && Date.now() - index.builtAt > DIRTY_TTL_MS) return true;
+    return false;
   }
 
-  search(
-    repositoryPath: string,
-    query: string,
-    limit: number = 10
-  ): SearchResult[] {
-    const index = this.indexes.get(repositoryPath);
-    if (!index) {
-      throw new Error(
-        `No search index found for repository: ${repositoryPath}`
-      );
-    }
-
-    // Enhanced query processing for multi-word queries
-    const processedQueries = this.processQuery(query);
-    let allResults: SearchResult[] = [];
-
-    for (const processedQuery of processedQueries) {
-      const results = index.search(processedQuery, { limit: limit * 2 });
-
-      const mappedResults = results.map((result) => ({
-        content: result.item.content,
-        filePath: result.item.filePath,
-        score: result.score || 0,
-        matches: result.matches ? [...result.matches] : undefined,
-        type: result.item.type,
-      }));
-
-      allResults = allResults.concat(mappedResults);
-    }
-
-    // Remove duplicates and sort by score
-    const uniqueResults = this.deduplicateResults(allResults);
-    return uniqueResults
-      .sort((a, b) => a.score - b.score) // Lower score = better match in Fuse.js
-      .slice(0, limit);
-  }
-
-  private processQuery(query: string): string[] {
-    const trimmedQuery = query.trim();
-
-    // If query is in quotes, treat as exact phrase
-    if (
-      (trimmedQuery.startsWith('"') && trimmedQuery.endsWith('"')) ||
-      (trimmedQuery.startsWith("'") && trimmedQuery.endsWith("'"))
-    ) {
-      return [trimmedQuery.slice(1, -1)];
-    }
-
-    // Split multi-word queries and create different search strategies
-    const words = trimmedQuery.split(/\s+/).filter((word) => word.length > 0);
-
-    if (words.length === 1) {
-      return [trimmedQuery];
-    }
-
-    // Return multiple query variations:
-    // 1. Original full query (for phrase-like matching)
-    // 2. Individual words (for OR-like behavior)
-    return [trimmedQuery, ...words.filter((word) => word.length >= 2)];
-  }
-
-  private deduplicateResults(results: SearchResult[]): SearchResult[] {
-    const seen = new Set<string>();
-    return results.filter((result) => {
-      const key = result.filePath;
-      if (seen.has(key)) {
-        return false;
-      }
-      seen.add(key);
-      return true;
+  buildIndex(
+    repoPath: string,
+    chunks: IndexedChunk[],
+    state: IndexState,
+    metadata: IndexMetadata,
+  ): void {
+    this.indexes.set(repoPath, {
+      engine: createEngine(this.engineKind, chunks),
+      stateKey: state.key,
+      builtAt: Date.now(),
+      metadata,
     });
   }
 
-  hasIndex(repositoryPath: string): boolean {
-    return this.indexes.has(repositoryPath);
+  getMetadata(repoPath: string): IndexMetadata | undefined {
+    return this.indexes.get(repoPath)?.metadata;
   }
 
-  clearIndex(repositoryPath: string): void {
-    this.indexes.delete(repositoryPath);
+  search(repoPath: string, query: string, limit = 10): ScoredChunk[] {
+    const index = this.indexes.get(repoPath);
+    if (!index) {
+      throw new Error(`No search index found for repository: ${repoPath}`);
+    }
+    return dedupe(index.engine.search(query, limit * 3)).slice(0, limit);
   }
+
+  clearIndex(repoPath: string): void {
+    this.indexes.delete(repoPath);
+  }
+}
+
+/**
+ * Keep the best-scoring occurrence of each chunk and at most a couple of
+ * chunks per file, so one file can't crowd out every other result.
+ */
+function dedupe(results: ScoredChunk[]): ScoredChunk[] {
+  const sorted = [...results].sort((a, b) => b.relevance - a.relevance);
+  const seenChunks = new Set<string>();
+  const perFile = new Map<string, number>();
+  const kept: ScoredChunk[] = [];
+
+  for (const result of sorted) {
+    const chunkKey = `${result.filePath}:${result.startLine}`;
+    if (seenChunks.has(chunkKey)) continue;
+    const fileCount = perFile.get(result.filePath) ?? 0;
+    if (fileCount >= MAX_CHUNKS_PER_FILE_IN_RESULTS) continue;
+    seenChunks.add(chunkKey);
+    perFile.set(result.filePath, fileCount + 1);
+    kept.push(result);
+  }
+  return kept;
 }

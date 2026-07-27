@@ -1,9 +1,21 @@
 {
   "name": "local-git-mcp",
-  "version": "1.0.0",
-  "description": "Supercharge your AI coding assistant with offline access to your local Git repositories",
+  "version": "2.1.0",
+  "description": "Privacy-first MCP server that gives AI coding assistants offline access to your local Git repositories — no network, no telemetry, secret redaction built in",
   "main": "dist/index.js",
   "type": "module",
+  "bin": {
+    "local-git-mcp": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/DavidRMorphew/local-git-mcp.git"
@@ -19,6 +31,8 @@
     "copilot",
     "offline",
     "local",
+    "privacy",
+    "no-telemetry",
     "repository"
   ],
   "homepage": "https://github.com/DavidRMorphew/local-git-mcp#readme",
@@ -27,23 +41,24 @@
   },
   "scripts": {
     "build": "tsc",
+    "typecheck": "tsc --noEmit",
     "dev": "tsx watch src/index.ts",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "eval": "tsx eval/run-eval.ts"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.11.2",
-    "simple-git": "^3.25.0",
-    "fast-glob": "^3.3.2",
-    "gray-matter": "^4.0.3",
-    "marked": "^15.0.11",
-    "fuse.js": "^7.0.0",
-    "chokidar": "^4.0.0",
-    "mime-types": "^2.1.35"
+    "@modelcontextprotocol/sdk": "^1.17.0",
+    "fuse.js": "^7.1.0",
+    "picomatch": "^4.0.2",
+    "zod": "^3.24.0"
   },
   "devDependencies": {
-    "@types/node": "^20.0.0",
-    "@types/mime-types": "^2.1.4",
-    "tsx": "^4.7.0",
-    "typescript": "^5.3.0"
+    "@types/node": "^20.17.0",
+    "@types/picomatch": "^3.0.1",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vitest": "^3.0.0"
   }
 }

@@ -1,0 +1,28 @@
+{
+  "description": "Dogfood retrieval cases against the local-git-mcp repository itself. Queries are phrased the way a developer would ask, several deliberately using vocabulary that does not literally appear in the target file (to exercise identifier splitting, stemming, and synonyms). eval/** is excluded so this file cannot match its own queries.",
+  "exclude": ["eval/**"],
+  "cases": [
+    { "query": "block outbound network requests", "expect": ["src/security/network-guard.ts"] },
+    { "query": "scrub secrets from tool output", "expect": ["src/security/redact.ts"] },
+    { "query": "split markdown into sections", "expect": ["src/services/chunker.ts"] },
+    { "query": "how are files chunked for indexing", "expect": ["src/services/chunker.ts", "src/services/indexing.ts"] },
+    { "query": "list files tracked by git", "expect": ["src/services/git-service.ts"] },
+    { "query": "prevent path traversal when reading a file", "expect": ["src/tools/fetch-file.ts"] },
+    { "query": "environment variable configuration defaults", "expect": ["src/config.ts"] },
+    { "query": "camelCase identifier splitting", "expect": ["src/services/tokenize.ts"] },
+    { "query": "synonym expansion for search queries", "expect": ["src/services/synonyms.ts"] },
+    { "query": "porter stemming algorithm", "expect": ["src/services/stemmer.ts", "test/stemmer.test.ts"] },
+    { "query": "detect binary files before reading", "expect": ["src/services/file-service.ts"] },
+    { "query": "search index cache invalidation", "expect": ["src/services/search-service.ts"] },
+    { "query": "regex code search with context lines", "expect": ["src/tools/code-analysis.ts"] },
+    { "query": "discover repositories under allowed roots", "expect": ["src/tools/list-repositories.ts"] },
+    { "query": "read a specific file with a line range", "expect": ["src/tools/fetch-file.ts"] },
+    { "query": "prioritize readme and llms.txt", "expect": ["src/services/file-service.ts"] },
+    { "query": "redact private keys and jwt tokens", "expect": ["src/security/redact.ts", "test/redact.test.ts"] },
+    { "query": "register mcp tools on a stdio server", "expect": ["src/index.ts"] },
+    { "query": "bm25 ranking with field boosts", "expect": ["src/services/bm25-engine.ts"] },
+    { "query": "fuzzy matching fallback engine", "expect": ["src/services/fuse-engine.ts"] },
+    { "query": "gitignored files are excluded from search", "expect": ["src/services/git-service.ts", "SECURITY.md", "README.md"] },
+    { "query": "transparency note when secrets were redacted", "expect": ["src/security/redact.ts"] }
+  ]
+}

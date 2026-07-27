@@ -6,7 +6,7 @@ Thank you for considering contributing to Local Git MCP Server! This project hel
 
 ### Prerequisites
 
-- Node.js 18+
+- Node.js 20+
 - Git
 - TypeScript knowledge
 
@@ -42,16 +42,17 @@ Thank you for considering contributing to Local Git MCP Server! This project hel
 
 ```
 src/
-├── services/           # Core business logic
-│   ├── file-service.ts    # File discovery and reading
-│   ├── git-service.ts     # Git repository operations
-│   └── search-service.ts  # Search and indexing
-├── tools/              # MCP tool implementations
-│   ├── documentation.ts   # Documentation fetching
-│   ├── search.ts          # Fuzzy search
-│   └── code-analysis.ts   # Code pattern search
-└── index.ts            # Server entry point
+├── config.ts              # env/CLI configuration
+├── security/              # network kill switch, secret redaction
+├── services/              # git subprocess, file reads, chunking,
+│                          # tokenization/stemming/synonyms, BM25 + fuse engines
+├── tools/                 # one module per MCP tool (5 tools)
+└── index.ts               # McpServer wiring (stdio)
+test/                      # vitest suite (unit + integration on a temp git repo)
+eval/                      # retrieval-quality harness + case files
 ```
+
+See the README's "Project structure" section for the full per-file breakdown.
 
 ### Code Style
 
@@ -61,14 +62,29 @@ src/
 - **Documentation**: Comment complex logic and public APIs
 - **Naming**: Use descriptive variable and function names
 
+### Project Invariants
+
+These are the point of the project — PRs that regress them will be declined:
+
+- **No network**: never add code (or a dependency) that performs network I/O; the runtime guard will throw on it anyway
+- **Git-visible files only**: file discovery must go through `git ls-files`; gitignored files stay invisible
+- **Redaction stays on by default** for all tool output
+- **Minimal dependencies**: every new package is audit surface; prefer implementing small things in-repo (that's why BM25, stemming, and synonyms are hand-rolled)
+
 ### Testing
 
-Currently the project relies on manual testing. When contributing:
+```bash
+npm run typecheck   # tsc --noEmit
+npm test            # vitest — unit tests + integration against a real temp git repo
+npm run eval        # retrieval-quality eval; run this when touching search
+```
 
-1. Test your changes with actual MCP clients (like GitHub Copilot Chat)
-2. Verify both small and large repositories work correctly
-3. Test edge cases like empty repositories or missing files
-4. Ensure memory usage remains reasonable
+When contributing:
+
+1. Add or update tests for your change (`test/`); integration tests build a real temporary git repository — extend the fixture if needed
+2. If you touch search ranking, tokenization, or synonyms, run `npm run eval` and include the before/after metrics in your PR
+3. For tool-facing changes, also test with a real MCP client (GitHub Copilot Chat, Claude Code, …)
+4. Test edge cases like empty repositories or missing files
 
 ## 🐛 Bug Reports
 
@@ -112,6 +128,7 @@ We welcome feature requests! Please include:
 
 3. **Test Your Changes**
 
+   - `npm run typecheck && npm test`
    - Build the project: `npm run build`
    - Test with real repositories
    - Verify no regressions in existing functionality
@@ -144,7 +161,7 @@ We welcome feature requests! Please include:
 
 ## 🔒 Security
 
-If you discover a security vulnerability, please send an email to [security contact] instead of opening a public issue.
+If you discover a security vulnerability, please follow the reporting guidance in [SECURITY.md](SECURITY.md) instead of opening a public issue with exploit details.
 
 ## 📄 License
 
